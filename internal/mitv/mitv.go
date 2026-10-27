@@ -3,6 +3,7 @@
 package mitv
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,13 @@ type Source struct {
 	ID   int
 	Name string
 }
+
+const (
+	SourceDP   = 29
+	SourceUSBC = 30
+)
+
+var sourceNames = map[int]string{SourceDP: "DP"}
 
 // lanSafeProxy bypasses environment HTTP proxies for direct LAN/loopback IPs,
 // mDNS .local names, and single-label local hostnames, while honoring
@@ -99,18 +107,22 @@ func (l *Link) DeviceNameContext(ctx context.Context) (string, error) {
 }
 
 func (l *Link) Sources() ([]Source, error) {
+	return l.SourcesContext(context.Background())
+}
+
+func (l *Link) SourcesContext(ctx context.Context) ([]Source, error) {
 	var data struct {
 		SourceList []struct {
 			SourceID   int    `json:"sourceId"`
 			SourceName string `json:"sourceName"`
 		} `json:"sourceList"`
 	}
-	if err := l.call("controller", url.Values{"action": {"getsources"}}, &data); err != nil {
+	if err := l.callContext(ctx, "controller", url.Values{"action": {"getsources"}}, &data); err != nil {
 		return nil, err
 	}
 	sources := make([]Source, len(data.SourceList))
 	for i, s := range data.SourceList {
-		sources[i] = Source{ID: s.SourceID, Name: s.SourceName}
+		sources[i] = Source{ID: s.SourceID, Name: cmp.Or(sourceNames[s.SourceID], s.SourceName)}
 	}
 	return sources, nil
 }

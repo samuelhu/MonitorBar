@@ -1,11 +1,13 @@
 package mitv
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 )
 
 func TestVolumeRejectsInvalidRangeAndClamps(t *testing.T) {
@@ -120,6 +122,95 @@ func TestSharedClientPreservesProxyAndBypassesLAN(t *testing.T) {
 			t.Errorf("Proxy(%q) = %v, %v; want nil (direct LAN)", rawURL, p, err)
 		}
 	}
+}
+
+func TestIsMonitor(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		deviceName string
+		sources    string
+		want       bool
+	}{
+		{"named monitor", "Xiaomi Monitor", `[]`, true},
+		{"renamed monitor with DP", "厉害的REDMI G Pro 27U", `[{"sourceId":23,"sourceName":"HDMI1"},{"sourceId":29,"sourceName":"DVI"}]`, true},
+		{"renamed monitor with USB-C", "My display", `[{"sourceId":30,"sourceName":"USB-C"}]`, true},
+		{"HDMI-only TV", "小米电视", `[{"sourceId":23,"sourceName":"HDMI1"},{"sourceId":24,"sourceName":"HDMI2"}]`, false},
+		{"unnamed device without inputs", "", `[]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link, srv := newTestLink(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("action") {
+				case "isalive":
+					fmt.Fprintf(w, `{"msg":"success","data":{"devicename":%q}}`, tc.deviceName)
+				case "getsources":
+					fmt.Fprintf(w, `{"msg":"success","data":{"sourceList":%s}}`, tc.sources)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			if got := link.IsMonitor(); got != tc.want {
+				t.Errorf("IsMonitor() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourcesCorrectsDPName(t *testing.T) {
+	link, srv := newTestLink(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"msg":"success","data":{"sourceList":[{"sourceId":29,"sourceName":"DVI"},{"sourceId":23,"sourceName":"HDMI1"}]}}`)
+	}))
+	defer srv.Close()
+	sources, err := link.Sources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources[0].Name != "DP" || sources[1].Name != "HDMI1" {
+		t.Errorf("Sources() names = %q, %q; want DP, HDMI1", sources[0].Name, sources[1].Name)
+	}
+}
+
+func TestIsMonitorContextCancellation(t *testing.T) {
+	started := make(chan struct{})
+	link, srv := newTestLink(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan bool, 1)
+	go func() { done <- link.IsMonitorContext(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor probe did not start")
+	}
+	cancel()
+	select {
+	case got := <-done:
+		if got {
+			t.Error("cancelled monitor probe succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor probe did not stop after cancellation")
+	}
+}
+
+func newTestLink(t *testing.T, handler http.Handler) (*Link, *httptest.Server) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		srv.Close()
+		t.Fatal(err)
+	}
+	link := New("127.0.0.1")
+	link.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		req.URL.Host = u.Host
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+	return link, srv
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

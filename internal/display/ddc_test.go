@@ -84,3 +84,18 @@ func TestLUTMatches(t *testing.T) {
 		t.Fatal("expected external profile LUT to differ from tinted LUT")
 	}
 }
+
+func TestInputNameFor(t *testing.T) {
+	if got := InputNameFor("Redmi 27 NU", 0x10); got != "USB-C" {
+		t.Errorf("Redmi 27 NU 0x10 = %q, want USB-C", got)
+	}
+	if got := InputNameFor("Redmi 27 NU", 0x11); got != "HDMI 1" {
+		t.Errorf("Redmi 27 NU 0x11 = %q, want HDMI 1", got)
+	}
+	if got := InputNameFor(" redmi 27 nu ", 0x10); got != "USB-C" {
+		t.Errorf("case/whitespace-insensitive 0x10 = %q, want USB-C", got)
+	}
+	if got := InputNameFor("Some Monitor", 0x10); got != "DP 2" {
+		t.Errorf("other models 0x10 = %q, want DP 2", got)
+	}
+}

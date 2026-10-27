@@ -31,7 +31,7 @@ func testPanel(t testing.TB) (*panel, *[2]float64) {
 		savedWarmth:         0,
 		savedInit:           true,
 		monitor:             display.Monitor{Name: "Mi Monitor", Connection: "HDMI"},
-		link:                mitv.New("192.0.2.1"),
+		link:                mitv.New(""), // non-nil LAN channel; invalid host fails before network I/O
 		inputs:              []mitv.Source{{ID: 23, Name: "HDMI1"}, {ID: 24, Name: "HDMI2"}, {ID: 29, Name: "DP"}, {ID: 30, Name: "USB-C"}},
 		volume:              80, hasVolume: true, deviceVolume: 80,
 	}

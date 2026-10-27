@@ -4,19 +4,45 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// ErrNotFound means no HyperOS display or TV answered on the local network.
-var ErrNotFound = errors.New("mitv: no device found")
+// ErrNotFound means no HyperOS monitor answered on the local network.
+var ErrNotFound = errors.New("mitv: no monitor found")
+
+// IsMonitor tells a monitor from other devices with the same remote API. A
+// renamed monitor is identified by its DP or USB-C input instead of its name.
+func (l *Link) IsMonitor() bool {
+	return l.IsMonitorContext(context.Background())
+}
+
+func (l *Link) IsMonitorContext(ctx context.Context) bool {
+	name, err := l.DeviceNameContext(ctx)
+	if err != nil {
+		return false
+	}
+	if namedMonitor(name) {
+		return true
+	}
+	sources, err := l.SourcesContext(ctx)
+	return err == nil && hasMonitorInput(sources)
+}
+
+func namedMonitor(name string) bool {
+	return strings.Contains(name, "显示器") || strings.Contains(strings.ToLower(name), "monitor")
+}
+
+func hasMonitorInput(sources []Source) bool {
+	return slices.ContainsFunc(sources, func(s Source) bool { return s.ID == SourceDP || s.ID == SourceUSBC })
+}
 
 func Discover() (string, error) {
 	var (
 		mu      sync.Mutex
 		display string
-		other   string
 		wg      sync.WaitGroup
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -48,27 +74,19 @@ func Discover() (string, error) {
 			}
 			conn.Close()
 
-			name, err := New(target).DeviceNameContext(ctx)
-			if err != nil {
+			if !New(target).IsMonitorContext(ctx) {
 				return
 			}
 
 			mu.Lock()
 			defer mu.Unlock()
-			if strings.Contains(name, "显示器") || strings.Contains(strings.ToLower(name), "monitor") {
-				display = target
-				cancel() // Early exit when the preferred display is found
-			} else if other == "" {
-				other = target
-			}
+			display = target
+			cancel() // Early exit when a monitor is found
 		}(host)
 	}
 	wg.Wait()
-	switch {
-	case display != "":
+	if display != "" {
 		return display, nil
-	case other != "":
-		return other, nil
 	}
 	return "", ErrNotFound
 }

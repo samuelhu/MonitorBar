@@ -43,7 +43,15 @@ func probe() {
 				fmt.Printf("DDC/CI %s: %d / %d\n", v.name, cur, max)
 			}
 		}
-		fmt.Println(tr("DDC/CI 能力:", "DDC/CI capabilities:"), or(d.Capabilities(), tr("（未提供）", "(none)")))
+		caps := d.Capabilities()
+		fmt.Println(tr("DDC/CI 能力:", "DDC/CI capabilities:"), or(caps, tr("（未提供）", "(none)")))
+		if ids := display.ParseCapabilities(caps)[display.VCPInput]; len(ids) > 0 {
+			fmt.Print(tr("DDC/CI 输入源列表:", "DDC/CI inputs:"))
+			for _, id := range ids {
+				fmt.Printf(" %s=0x%02X", display.InputNameFor(m.Name, id), id)
+			}
+			fmt.Println()
+		}
 		d.Close()
 	}
 
@@ -52,7 +60,7 @@ func probe() {
 	host := prefs.NetworkHost
 	link := mitv.New(host)
 	name, err := link.DeviceName()
-	if host == "" || err != nil {
+	if host == "" || err != nil || !link.IsMonitor() {
 		host, err = mitv.Discover()
 		if err != nil {
 			fmt.Println(tr("局域网: 未发现澎湃 OS 显示器", "LAN: no HyperOS display found"))

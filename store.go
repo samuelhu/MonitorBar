@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -339,7 +340,7 @@ func (s *store) pictureNote() string {
 	return tr("软件调光", "Software dimming")
 }
 
-// connectWithScan probes the cached host first; if unreachable (or empty), it
+// connectWithScan probes the cached host first; if unusable (or empty), it
 // runs a full /24 Discover scan only when forceDiscover is true or the scan
 // cooldown has elapsed.
 func (s *store) connectWithScan(forceDiscover bool) {
@@ -371,8 +372,11 @@ func (s *store) connectWithScan(forceDiscover bool) {
 			}
 			candidate := mitv.New(host)
 			if !reachable {
-				if _, err := candidate.DeviceNameTimeout(2 * time.Second); err != nil {
-					return lanProbe{volumeErr: err}
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				monitor := candidate.IsMonitorContext(ctx)
+				cancel()
+				if !monitor {
+					return lanProbe{volumeErr: errors.New("mitv: cached host is not a monitor")}
 				}
 			}
 			sources, err := candidate.Sources()
@@ -564,7 +568,7 @@ func (s *store) probeDDC() {
 		d, err := m.OpenDDC()
 		var r ddcReading
 		if err == nil {
-			r = readDDC(d, true)
+			r = readDDC(d, m.Name, true)
 		}
 		s.post(func() {
 			if s.monitor != m {
@@ -596,7 +600,7 @@ type ddcReading struct {
 
 // readDDC reads the values the panel shows; with all, also the inputs the
 // capability string lists and which picture controls answer. It blocks.
-func readDDC(d *display.DDC, all bool) ddcReading {
+func readDDC(d *display.DDC, model string, all bool) ddcReading {
 	r := ddcReading{values: map[byte][2]int{}, refreshed: !all}
 	codes := []byte{display.VCPBrightness, display.VCPVolume, display.VCPInput}
 	if all {
@@ -604,7 +608,7 @@ func readDDC(d *display.DDC, all bool) ddcReading {
 			codes = append(codes, c.code)
 		}
 		for _, id := range display.ParseCapabilities(d.Capabilities())[display.VCPInput] {
-			r.inputs = append(r.inputs, mitv.Source{ID: id, Name: display.InputName(id)})
+			r.inputs = append(r.inputs, mitv.Source{ID: id, Name: display.InputNameFor(model, id)})
 		}
 	}
 	for _, code := range codes {
@@ -699,8 +703,9 @@ func (s *store) refreshDDC() {
 		return
 	}
 	s.refreshingDDC = true
+	model := s.monitor.Name
 	go func() {
-		r := readDDC(d, false)
+		r := readDDC(d, model, false)
 		s.post(func() {
 			s.refreshingDDC = false
 			if s.ddc == d {
