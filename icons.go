@@ -65,7 +65,7 @@ func trayIcon() []byte {
 
 	ihw := hw - s
 	ihh := hh - s
-	ir := math.Max(r-s, 0.6)
+	ir := max(r-s, 0.6)
 
 	// Template images carry alpha only; macOS tints them for the menu bar.
 	inkRGB := uint8(0)
@@ -78,15 +78,15 @@ func trayIcon() []byte {
 			// Outer rounded rectangle
 			dx := math.Abs(x-cx) - (hw - r)
 			dy := math.Abs(y-cy) - (hh - r)
-			dOuter := math.Hypot(math.Max(dx, 0), math.Max(dy, 0)) + math.Min(math.Max(dx, dy), 0) - r
+			dOuter := math.Hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - r
 
 			// Inner cutout rounded rectangle
 			idx := math.Abs(x-cx) - (ihw - ir)
 			idy := math.Abs(y-cy) - (ihh - ir)
-			dInner := math.Hypot(math.Max(idx, 0), math.Max(idy, 0)) + math.Min(math.Max(idx, idy), 0) - ir
+			dInner := math.Hypot(max(idx, 0), max(idy, 0)) + min(max(idx, idy), 0) - ir
 
 			// Screen frame boundary
-			dScreen := math.Max(dOuter, -dInner)
+			dScreen := max(dOuter, -dInner)
 
 			// Stand neck
 			dNeck := distToSegment(x, y, 9.0, 11.5, 9.0, 14.8) - s/2
@@ -94,11 +94,11 @@ func trayIcon() []byte {
 			// Stand base with rounded caps
 			dBase := distToSegment(x, y, 4.8, 14.8, 13.2, 14.8) - s/2
 
-			d := math.Min(dScreen, math.Min(dNeck, dBase))
+			d := min(dScreen, min(dNeck, dBase))
 
 			// Analytic subpixel antialiasing
 			dPx := d * scale
-			coverage := math.Max(0, math.Min(1, 0.5-dPx))
+			coverage := max(0, min(1, 0.5-dPx))
 
 			if coverage > 0 {
 				a := uint8(math.Round(coverage * 255))

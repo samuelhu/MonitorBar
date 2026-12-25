@@ -1,7 +1,7 @@
 {
   "name": "MonitorBar",
   "identifier": "com.samuelhu.MonitorBar",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "copyright": "Copyright © 2026 binaryify & samuelhu",
   "out": "build",
   "macos": {

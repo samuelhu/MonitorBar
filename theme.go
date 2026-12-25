@@ -25,18 +25,6 @@ func themeSource(pref string) mygo.ThemeSource {
 	}
 }
 
-// themePreference is the saved form of an appearance source.
-func themePreference(src mygo.ThemeSource) string {
-	switch src {
-	case mygo.ThemeLight:
-		return themeLight
-	case mygo.ThemeDark:
-		return themeDark
-	default:
-		return themeSystem
-	}
-}
-
 // skin is the palette of one appearance. The system's light or dark mode
 // picks it (see skinOf); the panel background, the cards and the text on
 // them, the chips and the accented bits all come from here.

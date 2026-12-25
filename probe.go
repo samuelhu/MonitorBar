@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -10,9 +11,57 @@ import (
 
 // probe prints what the app can see and control, without UI (--probe).
 func probe() {
-	useSystemLanguage(systemLocale())
-	m := display.Target()
-	fmt.Printf(tr("显示器: %s  接口: %s\n", "Display: %s  Connection: %s\n"), m.Name, or(m.Connection, tr("未知", "unknown")))
+	prefs := loadSettings()
+	applyLanguagePreference(prefs.Language, systemLocale())
+
+	monitors := display.Monitors()
+	if len(monitors) > 1 {
+		fmt.Printf(tr("检测到 %d 台外接显示器:\n", "Detected %d external displays:\n"), len(monitors))
+	}
+	for i, m := range monitors {
+		if len(monitors) > 1 {
+			fmt.Printf("--- [%d] ---\n", i+1)
+		}
+		fmt.Printf(tr("显示器: %s  接口: %s  标识: %s\n", "Display: %s  Connection: %s  ID: %s\n"),
+			m.Name, or(m.Connection, tr("未知", "unknown")), m.Key())
+		probeSingleDisplay(m)
+	}
+
+	start := time.Now()
+	host := prefs.NetworkHost
+	link := mitv.New(host)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	name, err := link.DeviceNameContext(ctx)
+	var preSources []mitv.Source
+	if host == "" || err != nil || !link.IsMonitorContext(ctx) {
+		host, preSources, err = mitv.DiscoverMonitorContext(ctx)
+		if err != nil {
+			fmt.Println(tr("局域网: 未发现澎湃 OS 显示器", "LAN: no HyperOS display found"))
+			return
+		}
+		link = mitv.New(host)
+		name, _ = link.DeviceNameContext(ctx)
+	}
+	fmt.Printf(tr("局域网: %s @ %s（%.2fs）\n", "LAN: %s @ %s (%.2fs)\n"), name, host, time.Since(start).Seconds())
+	sources := preSources
+	if len(sources) == 0 {
+		sources, _ = link.SourcesContext(ctx)
+	}
+	if len(sources) > 0 {
+		fmt.Print(tr("信号源:", "Inputs:"))
+		for _, s := range sources {
+			fmt.Printf(" %s=%d", s.Name, s.ID)
+		}
+		fmt.Println()
+	}
+	if v, err := link.VolumeContext(ctx); err == nil {
+		fmt.Printf(tr("音量: %d\n", "Volume: %d\n"), v)
+	}
+}
+
+func probeSingleDisplay(m display.Monitor) {
 	current, ok := m.CurrentMode()
 	if ok {
 		defer current.Release()
@@ -20,7 +69,11 @@ func probe() {
 		if current.HiDPI() {
 			hidpi = " HiDPI"
 		}
-		fmt.Printf(tr("当前模式: %s%s %dHz\n", "Current mode: %s%s %dHz\n"), current.Title(), hidpi, current.RefreshRate)
+		vrr := ""
+		if current.VRR {
+			vrr = " VRR"
+		}
+		fmt.Printf(tr("当前模式: %s%s %dHz%s\n", "Current mode: %s%s %dHz%s\n"), current.Title(), hidpi, current.RefreshRate, vrr)
 	}
 	modes := m.Modes()
 	defer func() {
@@ -35,12 +88,20 @@ func probe() {
 	if d, err := m.OpenDDC(); err != nil {
 		fmt.Println(tr("DDC/CI: 显示器未响应", "DDC/CI: no answer"))
 	} else {
+		initial := d.TakeInitial()
 		for _, v := range []struct {
 			code byte
 			name string
-		}{{display.VCPBrightness, tr("亮度", "Brightness")}, {display.VCPContrast, tr("对比度", "Contrast")}, {display.VCPVolume, tr("音量", "Volume")}, {display.VCPInput, tr("输入源", "Input")}} {
-			if cur, max, ok := d.Get(v.code); ok {
-				fmt.Printf("DDC/CI %s: %d / %d\n", v.name, cur, max)
+		}{
+			{display.VCPBrightness, tr("亮度", "Brightness")},
+			{display.VCPContrast, tr("对比度", "Contrast")},
+			{display.VCPVolume, tr("音量", "Volume")},
+			{display.VCPInput, tr("输入源", "Input")},
+		} {
+			if pair, cached := initial[v.code]; cached {
+				fmt.Printf("DDC/CI %s: %d / %d\n", v.name, pair[0], pair[1])
+			} else if cur, maxVal, ok := d.Get(v.code); ok {
+				fmt.Printf("DDC/CI %s: %d / %d\n", v.name, cur, maxVal)
 			}
 		}
 		caps := d.Capabilities()
@@ -53,32 +114,6 @@ func probe() {
 			fmt.Println()
 		}
 		d.Close()
-	}
-
-	start := time.Now()
-	prefs := loadSettings()
-	host := prefs.NetworkHost
-	link := mitv.New(host)
-	name, err := link.DeviceName()
-	if host == "" || err != nil || !link.IsMonitor() {
-		host, err = mitv.Discover()
-		if err != nil {
-			fmt.Println(tr("局域网: 未发现澎湃 OS 显示器", "LAN: no HyperOS display found"))
-			return
-		}
-		link = mitv.New(host)
-		name, _ = link.DeviceName()
-	}
-	fmt.Printf(tr("局域网: %s @ %s（%.2fs）\n", "LAN: %s @ %s (%.2fs)\n"), name, host, time.Since(start).Seconds())
-	if sources, err := link.Sources(); err == nil {
-		fmt.Print(tr("信号源:", "Inputs:"))
-		for _, s := range sources {
-			fmt.Printf(" %s=%d", s.Name, s.ID)
-		}
-		fmt.Println()
-	}
-	if v, err := link.Volume(); err == nil {
-		fmt.Printf(tr("音量: %d\n", "Volume: %d\n"), v)
 	}
 }
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -126,21 +128,77 @@ func (p *panel) header(c *ui.Context) ui.Element {
 		more.Children(func() {
 			icon(c, "ellipsis").FontSize(15)
 		}).Menu(func(m *ui.Menu) {
+			if len(s.monitors) > 1 {
+				m.Submenu(tr("目标显示器", "Target display"), func(m *ui.Menu) {
+					for _, mon := range s.monitors {
+						label := mon.Name
+						if mon.Connection != "" {
+							label = fmt.Sprintf("%s (%s)", mon.Name, mon.Connection)
+						}
+						if m.Item(label).Checked(mon.Key() == s.monitor.Key()).Chosen() {
+							s.selectMonitor(mon)
+						}
+					}
+				})
+				m.Separator()
+			}
+			if len(s.cachedResolutions) > 1 {
+				m.Submenu(tr("分辨率", "Resolution"), func(m *ui.Menu) {
+					curKey := ""
+					if s.hasCurrent {
+						curKey = s.current.SizeKey()
+					}
+					for _, res := range s.cachedResolutions {
+						label := res.Title()
+						if res.HiDPI() {
+							label += " HiDPI"
+						}
+						if m.Item(label).Checked(res.SizeKey() == curKey).Chosen() {
+							s.applyMode(res)
+						}
+					}
+				})
+				m.Separator()
+			}
 			if m.Item(tr("重新检测", "Rescan")).Chosen() {
 				s.detect()
+			}
+			if s.prefs != nil && len(s.prefs.Scenes) > 0 {
+				if m.Item(tr("重置场景预设", "Reset scene presets")).Chosen() {
+					s.resetScenePresets()
+				}
 			}
 			if m.Item(tr("系统显示器设置…", "System display settings…")).Chosen() {
 				_ = mygo.Shell.OpenExternal(display.SettingsURL)
 			}
 			m.Separator()
 			m.Submenu(tr("外观", "Appearance"), func(m *ui.Menu) {
+				curTheme := themeSystem
+				if s.prefs != nil && s.prefs.Theme != "" {
+					curTheme = s.prefs.Theme
+				}
 				for _, appearance := range []struct{ label, pref string }{
 					{tr("跟随系统", "Follow System"), themeSystem},
 					{tr("浅色", "Light"), themeLight},
 					{tr("深色", "Dark"), themeDark},
 				} {
-					if m.Item(appearance.label).Checked(s.prefs.Theme == appearance.pref).Chosen() {
+					if m.Item(appearance.label).Checked(curTheme == appearance.pref).Chosen() {
 						s.setThemePreference(appearance.pref)
+					}
+				}
+			})
+			m.Submenu(tr("语言", "Language"), func(m *ui.Menu) {
+				curLang := langSystem
+				if s.prefs != nil && s.prefs.Language != "" {
+					curLang = s.prefs.Language
+				}
+				for _, option := range []struct{ label, pref string }{
+					{tr("跟随系统", "Follow System"), langSystem},
+					{"简体中文", langZH},
+					{"English", langEN},
+				} {
+					if m.Item(option.label).Checked(curLang == option.pref).Chosen() {
+						s.setLanguagePreference(option.pref)
 					}
 				}
 			})

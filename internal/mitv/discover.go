@@ -2,9 +2,11 @@ package mitv
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,15 +22,27 @@ func (l *Link) IsMonitor() bool {
 }
 
 func (l *Link) IsMonitorContext(ctx context.Context) bool {
+	_, ok := l.probeMonitorSources(ctx)
+	return ok
+}
+
+// probeMonitorSources verifies that l is a HyperOS monitor and returns its
+// input list when already fetched (or fetches it once for named monitors).
+func (l *Link) probeMonitorSources(ctx context.Context) ([]Source, bool) {
 	name, err := l.DeviceNameContext(ctx)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	if namedMonitor(name) {
-		return true
+		// Named monitor confirmed; callers such as DiscoverMonitorContext can
+		// optionally fetch sources next without failing IsMonitor if sources are empty.
+		return nil, true
 	}
 	sources, err := l.SourcesContext(ctx)
-	return err == nil && hasMonitorInput(sources)
+	if err != nil || !hasMonitorInput(sources) {
+		return nil, false
+	}
+	return sources, true
 }
 
 func namedMonitor(name string) bool {
@@ -39,19 +53,23 @@ func hasMonitorInput(sources []Source) bool {
 	return slices.ContainsFunc(sources, func(s Source) bool { return s.ID == SourceDP || s.ID == SourceUSBC })
 }
 
-func Discover() (string, error) {
+// DiscoverMonitorContext scans active physical LAN subnets for a HyperOS
+// monitor with caller cancellation, returning both its host IP and non-empty
+// input sources so callers do not repeat getsources unnecessarily.
+func DiscoverMonitorContext(parent context.Context) (string, []Source, error) {
 	var (
-		mu      sync.Mutex
-		display string
-		wg      sync.WaitGroup
+		mu           sync.Mutex
+		foundHost    string
+		foundSources []Source
+		wg           sync.WaitGroup
 	)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 
-	// Throttle concurrent dials to prevent socket exhaustion while scanning /24 promptly.
+	// Throttle concurrent dials to prevent socket exhaustion while scanning promptly.
 	sem := make(chan struct{}, 64)
-
 	dialer := net.Dialer{Timeout: 500 * time.Millisecond}
+	portStr := strconv.Itoa(Port)
 
 	for _, host := range candidates() {
 		if ctx.Err() != nil {
@@ -68,47 +86,146 @@ func Discover() (string, error) {
 				return
 			}
 
-			conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(target, "6095"))
+			conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(target, portStr))
 			if err != nil {
 				return
 			}
 			conn.Close()
 
-			if !New(target).IsMonitorContext(ctx) {
+			link := New(target)
+			sources, ok := link.probeMonitorSources(ctx)
+			if !ok {
 				return
+			}
+			if len(sources) == 0 {
+				sources, _ = link.SourcesContext(ctx)
 			}
 
 			mu.Lock()
-			defer mu.Unlock()
-			display = target
-			cancel() // Early exit when a monitor is found
+			if foundHost == "" {
+				foundHost = target
+				foundSources = sources
+				cancel() // Early exit once the first valid monitor answers
+			}
+			mu.Unlock()
 		}(host)
 	}
 	wg.Wait()
-	if display != "" {
-		return display, nil
+	if foundHost != "" {
+		return foundHost, foundSources, nil
 	}
-	return "", ErrNotFound
+	return "", nil, ErrNotFound
 }
 
-// candidates lists the other addresses of each private IPv4 /24 we are on.
+type ifaceNet struct {
+	name  string
+	flags net.Flags
+	ipnet *net.IPNet
+}
+
+// candidates lists peer IPv4 addresses on active physical LAN interfaces,
+// honoring subnet masks (such as /23 or /22, capped at /22 = 1022 hosts) and
+// prioritizing the local /24 block first.
 func candidates() []string {
-	var hosts []string
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return fallbackCandidates()
+	}
+	var nets []ifaceNet
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
 			continue
 		}
-		ip := ipnet.IP.To4()
-		if ip == nil || ip.IsLoopback() || !ip.IsPrivate() {
-			continue
-		}
-		for last := 1; last < 255; last++ {
-			if byte(last) != ip[3] {
-				hosts = append(hosts, net.IPv4(ip[0], ip[1], ip[2], byte(last)).String())
+		for _, a := range addrs {
+			if ipnet, ok := a.(*net.IPNet); ok {
+				nets = append(nets, ifaceNet{name: iface.Name, flags: iface.Flags, ipnet: ipnet})
 			}
 		}
 	}
-	return hosts
+	return subnetCandidates(nets)
+}
+
+func fallbackCandidates() []string {
+	addrs, _ := net.InterfaceAddrs()
+	var nets []ifaceNet
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok {
+			nets = append(nets, ifaceNet{name: "en0", flags: net.FlagUp | net.FlagBroadcast, ipnet: ipnet})
+		}
+	}
+	return subnetCandidates(nets)
+}
+
+func isVirtualOrTunnelInterface(name string, flags net.Flags) bool {
+	if flags&net.FlagUp == 0 || flags&net.FlagLoopback != 0 || flags&net.FlagPointToPoint != 0 {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{
+		"lo", "utun", "ipsec", "ppp", "tun", "tap", "gif", "stf",
+		"awdl", "llw", "bridge", "vmenet", "vmnet", "vboxnet", "docker", "tailscale",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// subnetCandidates expands private IPv4 subnets up to /22 while placing peers
+// in the host's own /24 ahead of adjacent blocks so /24 setups finish first
+// and /23 or /22 Wi-Fi networks still discover the display.
+func subnetCandidates(nets []ifaceNet) []string {
+	var primary, adjacent []string
+	seen := map[uint32]bool{}
+
+	for _, n := range nets {
+		if isVirtualOrTunnelInterface(n.name, n.flags) || n.ipnet == nil {
+			continue
+		}
+		ip4 := n.ipnet.IP.To4()
+		if ip4 == nil || ip4.IsLoopback() || !ip4.IsPrivate() {
+			continue
+		}
+		ones, bits := n.ipnet.Mask.Size()
+		if bits != 32 || ones <= 0 || ones > 30 {
+			ones = 24
+		}
+		effectiveOnes := max(ones, 22) // cap scan breadth at /22 (up to 1022 hosts per NIC)
+		mask := uint32(0xFFFFFFFF) << (32 - effectiveOnes)
+		self := binary.BigEndian.Uint32(ip4)
+		seen[self] = true
+
+		// Also mark true subnet network & broadcast addresses unusable when un-capped.
+		origMask := uint32(0xFFFFFFFF) << (32 - ones)
+		origNet := self & origMask
+		origBcast := origNet | ^origMask
+
+		base := self & mask
+		limit := base | ^mask
+		selfSlash24 := self & 0xFFFFFF00
+
+		for cur := base; cur <= limit; cur++ {
+			if cur == origNet || cur == origBcast || seen[cur] {
+				continue
+			}
+			// Skip .0 and .255 only on /24-or-smaller subnets; on /23 or /22,
+			// intermediate .0 and .255 addresses are valid host IPs, though
+			// consumer routers rarely assign .0, keeping them in adjacent is safe.
+			if ones >= 24 && (cur&0xFF == 0 || cur&0xFF == 255) {
+				continue
+			}
+			seen[cur] = true
+			var b [4]byte
+			binary.BigEndian.PutUint32(b[:], cur)
+			s := net.IPv4(b[0], b[1], b[2], b[3]).String()
+			if cur&0xFFFFFF00 == selfSlash24 {
+				primary = append(primary, s)
+			} else {
+				adjacent = append(adjacent, s)
+			}
+		}
+	}
+	return append(primary, adjacent...)
 }

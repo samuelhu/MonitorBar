@@ -65,3 +65,55 @@ func TestSettingsThemePreference(t *testing.T) {
 		t.Fatalf("saved theme %q, want %q", raw.Theme, themeDark)
 	}
 }
+
+func TestSettingsLanguageAndScenePresets(t *testing.T) {
+	s := &settings{
+		Language: "fr",
+		Scenes:   []scenePreset{{Brightness: 120, Warmth: -10}}, // wrong count -> cleared
+	}
+	s.normalize()
+	if s.Language != langSystem {
+		t.Fatalf("invalid language normalized to %q, want %q", s.Language, langSystem)
+	}
+	if s.Scenes != nil {
+		t.Fatalf("partial scene array should reset to nil, got %+v", s.Scenes)
+	}
+
+	s.Language = langEN
+	s.Scenes = []scenePreset{
+		{Brightness: 120, Warmth: -5},
+		{Brightness: 55, Warmth: 30},
+		{Brightness: 80, Warmth: 0, KeepBrightness: true},
+	}
+	s.normalize()
+	if s.Language != langEN {
+		t.Fatalf("valid language %q overwritten", s.Language)
+	}
+	if s.Scenes[0].Brightness != 100 || s.Scenes[0].Warmth != 0 {
+		t.Fatalf("scene[0] not clamped to [0..100]: %+v", s.Scenes[0])
+	}
+}
+
+func TestPerDisplaySettingsIsolation(t *testing.T) {
+	s := &settings{
+		SoftBrightness: 60,
+		Warmth:         20,
+		NetworkHost:    "192.168.1.55",
+		HostInput:      24,
+	}
+	s.syncToDisplay("mon-1")
+
+	// Switching to an unseen second display starts neutral without leaking mon-1's LAN IP/port.
+	s.loadForDisplay("mon-2")
+	if s.SoftBrightness != 100 || s.Warmth != 0 || s.NetworkHost != "" || s.HostInput != 0 {
+		t.Fatalf("unseen mon-2 inherited mon-1 settings: %+v", s)
+	}
+	s.SoftBrightness = 75
+	s.syncToDisplay("mon-2")
+
+	// Switching back to mon-1 restores mon-1's profile intact.
+	s.loadForDisplay("mon-1")
+	if s.SoftBrightness != 60 || s.Warmth != 20 || s.NetworkHost != "192.168.1.55" || s.HostInput != 24 {
+		t.Fatalf("mon-1 settings not restored: %+v", s)
+	}
+}

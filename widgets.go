@@ -77,9 +77,8 @@ type sliderRow struct {
 	value            *float64
 	lo, hi, step     float64
 	magneticZero     bool
-	format           func(float64) string // the value as shown, default an integer
-	unit             string               // small suffix next to the number
-	onMute           func()               // called when the sound icon is clicked
+	unit             string // small suffix next to the number
+	onMute           func() // called when the sound icon is clicked
 	isMuted          bool
 }
 
@@ -118,9 +117,6 @@ func (s sliderRow) show(c *ui.Context) bool {
 			}
 			ui.Text(c, s.title).FontSize(textBody).FontWeight(weightSemibold).LetterSpacing(-0.1).Grow(1)
 			text := strconv.Itoa(int(math.Round(*s.value)))
-			if s.format != nil {
-				text = s.format(*s.value)
-			}
 			numColor := sk.ink
 			if s.isMuted {
 				numColor = sk.muted
@@ -138,7 +134,9 @@ func (s sliderRow) show(c *ui.Context) bool {
 				if s.magneticZero && math.Abs(v) < s.step/2 {
 					v = 0
 				}
-				*s.value, changed = max(v, s.lo), true
+				if next := max(v, s.lo); next != *s.value {
+					*s.value, changed = next, true
+				}
 			}
 			if ui.Slider(c.Key(s.key), s.value, s.lo, s.hi).Label(s.title).Grow(1).Changed() {
 				if s.magneticZero && math.Abs(*s.value) <= 2.0 {
@@ -153,7 +151,9 @@ func (s sliderRow) show(c *ui.Context) bool {
 				if s.magneticZero && math.Abs(v) < s.step/2 {
 					v = 0
 				}
-				*s.value, changed = min(v, s.hi), true
+				if next := min(v, s.hi); next != *s.value {
+					*s.value, changed = next, true
+				}
 			}
 		})
 	})

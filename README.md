@@ -20,18 +20,18 @@ REDMI 显示器不提供 DDC/CI，常见的显示器工具因此切不了输入�
 
 一页，按使用频率从上到下：
 
-- **场景**：编程 / 阅读 / 影音 三档舒适起点；前两者同时设置亮度与冷暖，影音保持亮度、只把色温归零。
+- **场景**：编程 / 阅读 / 影音 三档舒适起点；右键任意场景可将当前亮度与冷暖保存为自定义预设。
 - **画面**：亮度与冷暖。显示器支持 DDC/CI 时调硬件背光，否则用软件调光。
 - **音量**：显示器音量；静音即把音量归零，再点恢复先前音量。
 - **输入源**：HDMI / DP / USB-C 等，一键切换。右键某个接口可标记“本机连接”。
-- **刷新率**：当前分辨率下的常用档位，优先保留最高档、当前档与 60 Hz。
+- **刷新率**：当前分辨率下的常用档位，优先保留最高档、当前档与固定 60 Hz（自动区分 VRR）。
 - **显示器**：对比度、锐度、RGB 增益等 DDC/CI 画质项，显示器回应时才出现。
 
 三条控制通道：
 
 | 通道 | 能做什么 | 条件 |
 | --- | --- | --- |
-| 局域网遥控 | 切换输入源、调音量 | 澎湃 OS 显示器，与 Mac 在同一网络 |
+| 局域网遥控 | 切换输入源、调音量 | 澎湃 OS 显示器，与 Mac 在同一网络（支持 `/24`、`/23`、`/22` 子网） |
 | DDC/CI | 硬件背光、输入源、音量、画质项 | 显示器支持并在菜单中开启 |
 | 显卡 Gamma 表 | 软件调光、色温 | 显示器提供 Gamma 表 |
 
@@ -53,15 +53,25 @@ REDMI 显示器不提供 DDC/CI，常见的显示器工具因此切不了输入�
 
 点击菜单栏图标开关面板。面板右上角：
 
-- **⋯**：重新检测显示器、打开系统显示器设置、外观（跟随系统 / 浅色 / 深色）、登录时启动、退出。
+- **⋯**：切换目标外接显示器（多屏时）、切换 HiDPI 分辨率、重新检测显示器、重置场景预设、打开系统显示器设置、外观（跟随系统 / 浅色 / 深色）、语言（跟随系统 / 简体中文 / English）、登录时启动、退出。
 - **电源**：立即熄屏，下一次输入时唤醒。
+
+命令行快捷控制（转发给已运行实例或单次直接执行，适合搭配系统快捷指令 / Raycast 盲切回本机）：
+
+```bash
+MonitorBar --input DP                 # 切换输入源（如 DP、"HDMI 1"、USB-C、23、0x11）
+MonitorBar --brightness 65 --warmth 10
+MonitorBar --volume 40
+MonitorBar --mute
+MonitorBar --toggle                   # 切换面板显示/隐藏
+```
 
 输入源与音量：点击芯片发送切换指令；DDC/CI 能读到当前源时才会高亮。局域网接口没有当前输入源回读，应用不会伪造状态——右键某个接口标记“本机连接”，标题会显示这台 Mac 所在的接口。
 
 ## 限制
 
 - 发布包为 Apple 芯片（arm64），要求 macOS 12+。
-- 同一时间只管理一台外接显示器：优先第一台外接屏，没有外接时管理主屏。
+- 支持在「⋯」菜单中切换多台外接显示器，并为每台显示器独立记忆调光、局域网地址与本机接口。
 - 局域网遥控需要显示器与 Mac 在同一网络，并允许“查找本地网络上的设备”；澎湃 OS 接口没有当前输入源回读。
 - 应用已使用 Developer ID 签名并公证，正常情况下双击即可打开。
 - 软件调光走 Gamma 表，不是硬件背光；切换分辨率或唤醒后会重新应用。
@@ -70,7 +80,7 @@ REDMI 显示器不提供 DDC/CI，常见的显示器工具因此切不了输入�
 
 1. 到 [Releases](https://github.com/samuelhu/MonitorBar/releases) 下载最新的 macOS arm64 dmg。
 2. 打开 dmg，把 **MonitorBar** 拖进「应用程序」。
-3. 首次打开若弹出「从互联网下载」的确认，点「打开」即可。应用已签名并公证，不需要再进系统设置。
+3. 首次打开若弹出「从互联网下载」的确认，点「打开」即可。应用已签名并公证，无需额外安全设置。
 4. 第一次连接显示器时，允许「**查找本地网络上的设备**」——切换输入源、调音量都靠它。
 
 可选：面板右上角「⋯」→「登录时启动」。登录项需要以 `.app` 运行；直接启动裸二进制会提示需要应用包。
@@ -86,7 +96,7 @@ MonitorBar 只在需要时向显示器所在的局域网发送请求（默认端
 ```bash
 go tool mygo dev                                # 开发，改动后自动重启
 go tool mygo build -platform darwin/arm64       # 打包 .app 与 dmg
-go test ./...                                   # 单元测试与无窗口界面测试
+go test -race ./...                             # 单元测试与无窗口界面测试
 ```
 
 默认产物在 `build/darwin-arm64/`。如果在外置卷上构建，mygo 的 DMG 步骤可能因 `hdiutil` 挂载权限失败；用 `-o` 指向本地目录再打包即可：
@@ -105,24 +115,22 @@ MONITORBAR_SNAPSHOTS=docs/screenshots go test -run TestSnapshots .
 
 ```bash
 go run . --probe
-# 或已安装的 app：
-# /Applications/MonitorBar.app/Contents/MacOS/MonitorBar --probe
 ```
 
 ## 项目结构
 
 | 路径 | 职责 |
 | --- | --- |
-| `main.go` / `app.go` | 入口、菜单栏图标、面板尺寸与位置 |
+| `main.go` / `app.go` / `cli.go` / `probe.go` | 入口、命令行参数与转发、硬件诊断探针、菜单栏图标、面板尺寸与位置 |
 | `store.go` | 状态与动作；网络和 DDC 在 goroutine 中，结果经 `post` 回到主线程 |
 | `panel.go` / `content.go` / `widgets.go` / `theme.go` / `icons.go` | 界面、排版、主题与图标 |
-| `settings.go` / `i18n.go` | 设置持久化、跟随系统的中英文 |
+| `settings.go` / `i18n.go` | 多显示器设置持久化、中英文切换 |
 | `internal/mitv` | 澎湃 OS 局域网遥控与发现 |
 | `internal/display` | macOS 平台层：显示器、模式、Gamma、DDC/CI |
 
 ## 适配其他显示器
 
-先运行 `go run . --probe`（或已安装 app 的 probe），看显示器名称、原生分辨率、DDC/CI 读数与能力字符串，以及局域网发现结果。
+先运行 `go run . --probe`，看显示器名称、原生分辨率、DDC/CI 读数与能力字符串，以及局域网发现结果。
 
 - **支持 DDC/CI 但读数不对**：VCP 编码在 `internal/display/ddc.go`，输入源名称在 `InputName`，面板显示哪些画质项在 `store.go` 的 `controlCatalog`。
 - **DDC/CI 没有响应**：先在显示器菜单里找 DDC/CI 开关。macOS 上通过 IOAVService 读写 I2C，部分 HDMI 口不传 DDC/CI，可改用 DP 或 USB-C。
@@ -141,13 +149,13 @@ go run . --probe
 
 ## English
 
-MonitorBar puts external-monitor control in the Mac menu bar: scene presets, brightness and warmth, volume and mute, input switching, refresh rate, and DDC/CI picture controls — one panel, no tabs. The appearance follows the system's light or dark mode by default, and can be pinned from the ⋯ menu.
+MonitorBar puts external-monitor control in the Mac menu bar: customizable scene presets, brightness and warmth, volume and mute, input switching, refresh rate, HiDPI resolution switching, and DDC/CI picture controls — one panel, no tabs. Appearance and language (Follow System / 简体中文 / English) can be pinned from the `⋯` menu, and multi-monitor setups can switch the active external display with per-monitor saved state.
 
-It targets HyperOS monitors such as the REDMI G Pro 27U, whose LAN API switches inputs and changes volume without DDC/CI. DDC/CI monitors use their hardware backlight and picture controls; gamma-table dimming and warmth work on displays that expose a gamma table. Input and volume prefer the LAN remote, then DDC/CI.
+It targets HyperOS monitors such as the REDMI G Pro 27U, whose LAN API switches inputs and changes volume without DDC/CI across `/24`, `/23`, and `/22` subnets. DDC/CI monitors use their hardware backlight and picture controls; gamma-table dimming and warmth work on displays that expose a gamma table. Input and volume prefer the LAN remote, then DDC/CI. CLI flags (`--input`, `--brightness`, `--warmth`, `--volume`, `--mute`, `--toggle`) forward to the running app or execute directly for Shortcuts, Raycast, and KVM hotkeys.
 
-Release builds target Apple Silicon (arm64) and require macOS 12+. The app manages one external display at a time. The LAN API has no current-input readback, so the app only highlights an input when DDC/CI verifies it; right-click a port to mark the host connection. The build is signed with a Developer ID and notarized; first launch only shows the usual downloaded-app confirmation.
+Release builds target Apple Silicon (arm64) and require macOS 12+. The LAN API has no current-input readback, so the app only highlights an input when DDC/CI verifies it; right-click a port to mark the host connection, or right-click a scene preset to save current levels.
 
-Install from [Releases](https://github.com/samuelhu/MonitorBar/releases), drag to Applications, then allow **Open Anyway** in System Settings → Privacy & Security and permit local-network access. Build with `go tool mygo build -platform darwin/arm64`; tests with `go test ./...`.
+Install from [Releases](https://github.com/samuelhu/MonitorBar/releases), drag to Applications, confirm the standard first-launch downloaded-app prompt (the build is signed with a Developer ID and notarized), and permit local-network access. Requires Go 1.27+ to build from source: run `go tool mygo build -platform darwin/arm64` (add `-o /tmp/mb-release` if building on an external volume where `hdiutil` DMG mounting fails), diagnose displays with `go run . --probe`, and run tests with `go test -race ./...`.
 
 ## 致谢
 

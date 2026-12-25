@@ -33,7 +33,7 @@ func testPanel(t testing.TB) (*panel, *[2]float64) {
 		monitor:             display.Monitor{Name: "Mi Monitor", Connection: "HDMI"},
 		link:                mitv.New(""), // non-nil LAN channel; invalid host fails before network I/O
 		inputs:              []mitv.Source{{ID: 23, Name: "HDMI1"}, {ID: 24, Name: "HDMI2"}, {ID: 29, Name: "DP"}, {ID: 30, Name: "USB-C"}},
-		volume:              80, hasVolume: true, deviceVolume: 80,
+		volume:              80, hasVolume: true, lanVolume: true, deviceVolume: 80,
 	}
 	for _, rate := range []int{160, 144, 120, 60} {
 		for _, w := range []int{3360, 3200, 2560, 1920, 1600, 1280} {
@@ -266,7 +266,7 @@ func TestMuteIsVolumeZero(t *testing.T) {
 // The panel follows the system language: English locale shows English text.
 func TestEnglishFollowsSystemLanguage(t *testing.T) {
 	prev := lang
-	t.Cleanup(func() { lang = prev; nameScenes() })
+	t.Cleanup(func() { lang = prev })
 	useSystemLanguage("en-US")
 	p, _ := testPanel(t)
 	tt := newTester(p)
@@ -302,7 +302,7 @@ func TestEnglishFollowsSystemLanguage(t *testing.T) {
 
 func TestUseSystemLanguage(t *testing.T) {
 	prev := lang
-	t.Cleanup(func() { lang = prev; nameScenes() })
+	t.Cleanup(func() { lang = prev })
 	for _, c := range []struct{ locale, want string }{
 		{"zh-Hans", "zh"}, {"zh-CN", "zh"}, {"en-US", "en"}, {"en", "en"}, {"fr-FR", "en"},
 	} {
@@ -321,7 +321,7 @@ func TestSnapshotsEN(t *testing.T) {
 		t.Skip("set MONITORBAR_SNAPSHOTS to a directory")
 	}
 	prev := lang
-	t.Cleanup(func() { lang = prev; nameScenes() })
+	t.Cleanup(func() { lang = prev })
 	useSystemLanguage("en-US")
 	for _, appearance := range []struct {
 		suffix string

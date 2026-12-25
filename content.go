@@ -21,13 +21,14 @@ func (p *panel) overview(c *ui.Context) {
 	p.ddcControls(c)
 }
 
-// scenes is the hero row: three presets, applied in one click.
+// scenes is the hero row: three presets, applied in one click and customizable
+// via right-click.
 func (p *panel) scenes(c *ui.Context) {
 	s := p.s
 	sk := skinOf(c)
 	groupLabel(c, tr("场景", "Scenes"), tr("舒适起点", "Starting points"))
 	ui.Row(c).Gap(6).Children(func() {
-		for _, sc := range scenes {
+		for i, sc := range s.sceneList() {
 			active := s.isActive(sc)
 			e := chip(c.Key(sc.name), active).Grow(1).Height(50).Gap(3).Tooltip(sceneTooltip(sc))
 			e.Children(func() {
@@ -38,7 +39,9 @@ func (p *panel) scenes(c *ui.Context) {
 				icon(c, sc.icon).FontSize(15).TextColor(icColor)
 				ui.Text(c, sc.name).FontSize(textBody).FontWeight(weightSemibold).LetterSpacing(-0.1)
 			})
-			if e.Clicked() {
+			if e.RightClicked() {
+				s.saveScenePreset(i)
+			} else if e.Clicked() {
 				s.apply(sc)
 			}
 		}
@@ -46,10 +49,11 @@ func (p *panel) scenes(c *ui.Context) {
 }
 
 func sceneTooltip(sc scene) string {
+	hint := tr(" · 右键保存当前设置", " · Right-click to save current")
 	if sc.keepBrightness {
-		return fmt.Sprintf(tr("保持当前亮度 · 冷暖 %d%%", "Keep brightness · Warmth %d%%"), int(sc.warmth))
+		return fmt.Sprintf(tr("保持当前亮度 · 冷暖 %d%%", "Keep brightness · Warmth %d%%"), int(sc.warmth)) + hint
 	}
-	return fmt.Sprintf(tr("亮度 %d%% · 冷暖 %d%%", "Brightness %d%% · Warmth %d%%"), int(sc.brightness), int(sc.warmth))
+	return fmt.Sprintf(tr("亮度 %d%% · 冷暖 %d%%", "Brightness %d%% · Warmth %d%%"), int(sc.brightness), int(sc.warmth)) + hint
 }
 
 // picture groups the two software/hardware picture sliders.
@@ -94,7 +98,7 @@ func (p *panel) volume(c *ui.Context) {
 			value:   &s.volume,
 			lo:      0,
 			hi:      100,
-			step:    5,
+			step:    s.volumeStep(),
 			unit:    "%",
 			onMute:  s.toggleMute,
 			isMuted: s.muted,
@@ -189,19 +193,14 @@ func (p *panel) refreshRates(c *ui.Context) {
 		groupLabel(c, tr("刷新率", "Refresh rate"), strconv.Itoa(rate)+" Hz")
 		var chosen *int
 		card(c, func() {
-			chips := func() {
+			ui.Row(c).Gap(6).Children(func() {
 				for i, m := range displayRates {
 					if chipText(c.Key(m.ID()), strconv.Itoa(m.RefreshRate)+" Hz", m.RefreshRate == rate) {
 						idx := i
 						chosen = &idx
 					}
 				}
-			}
-			if len(displayRates) <= 4 {
-				ui.Row(c).Gap(6).Children(chips)
-			} else {
-				ui.Grid(c).Columns(min(len(displayRates), 4)).Gap(6).Children(chips)
-			}
+			})
 		})
 		if chosen != nil {
 			s.applyMode(displayRates[*chosen])
@@ -218,7 +217,7 @@ func (p *panel) ddcControls(c *ui.Context) {
 	card(c, func() {
 		for i := range s.controls {
 			ctl := &s.controls[i]
-			if (sliderRow{key: "ddc-" + ctl.name, title: ctl.name, icon: "sliders",
+			if (sliderRow{key: "ddc-" + strconv.Itoa(int(ctl.code)), title: ctl.name, icon: "sliders",
 				value: &ctl.value, lo: 0, hi: float64(ctl.max), step: 1}).show(c) {
 				s.setControl(i)
 			}
